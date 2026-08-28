@@ -66,15 +66,15 @@ SEED = 42
 # faster; override it explicitly per-call instead.
 SAMPLE_ROWS: int | None = None
 
-# Causal Forest has no native categorical support. Capped at the same value
-# used by the repo's research-grade pipeline for the same feasibility
-# reason: at full CRITEO scale (~9.8M train rows), an uncapped one-hot
-# matrix is infeasible, and a higher cap risks OOM on commodity hardware.
+# Causal Forest has no native categorical support. Capped so the one-hot
+# matrix stays a bounded, fixed width: at full CRITEO scale (~9.8M train
+# rows), an uncapped one-hot matrix is infeasible, and a higher cap risks
+# OOM on commodity hardware.
 CAUSAL_FOREST_MAX_CATEGORIES = 8
 
 
 def repo_root() -> Path:
-    return Path(__file__).resolve().parents[2]
+    return Path(__file__).resolve().parents[1]
 
 
 def raw_csv_path() -> Path:
