@@ -43,12 +43,16 @@ depends on:
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import OneHotEncoder
+
+DATASET_FILENAME = "criteo-uplift-v2.1.csv"
+DATASET_PATH_ENV_VAR = "CRITEO_CSV_PATH"
 
 FEATURE_COLUMNS = [f"f{i}" for i in range(12)]
 CONTINUOUS_FEATURES = ["f0", "f2", "f7", "f10"]
@@ -78,16 +82,68 @@ def repo_root() -> Path:
 
 
 def raw_csv_path() -> Path:
-    return repo_root() / "data" / "raw" / "criteo-uplift-v2.1.csv"
+    """Locate the raw CRITEO-UPLIFTv2.1 CSV. Priority order:
+
+    1. `CRITEO_CSV_PATH` environment variable, if set -- an explicit override,
+       checked first so a caller can always pin the exact file.
+    2. `data/raw/criteo-uplift-v2.1.csv` under the repository root -- the
+       local layout, and also correct on Kaggle when the dataset is attached
+       inside the same input mount as the code.
+    3. A recursive search under `/kaggle/input/` -- covers the dataset being
+       attached as its own, separate Kaggle input at an unpredictable slug
+       (never a hardcoded Kaggle username/dataset path).
+    4. Otherwise, raise with every location checked so the failure is
+       immediately actionable.
+    """
+
+    env_override = os.environ.get(DATASET_PATH_ENV_VAR)
+    if env_override:
+        path = Path(env_override)
+        if path.is_file():
+            return path
+        raise FileNotFoundError(f"{DATASET_PATH_ENV_VAR}={env_override!r} does not point to an existing file")
+
+    local = repo_root() / "data" / "raw" / DATASET_FILENAME
+    if local.is_file():
+        return local
+
+    kaggle_input = Path("/kaggle/input")
+    if kaggle_input.is_dir():
+        print("Searching dataset...")
+        for candidate in sorted(kaggle_input.rglob(DATASET_FILENAME)):
+            print(f"Found:\n {candidate}")
+            return candidate
+
+    raise FileNotFoundError(
+        f"Could not locate {DATASET_FILENAME}. Checked: ${DATASET_PATH_ENV_VAR} "
+        f"env var (unset), {local}, and /kaggle/input/**/{DATASET_FILENAME}. "
+        f"Set {DATASET_PATH_ENV_VAR} explicitly, place the file at {local}, or "
+        f"attach the Criteo dataset on Kaggle."
+    )
+
+
+def results_root() -> Path:
+    """Writable root for all benchmark output. `/kaggle/input/` (where the
+    code and data datasets are attached) is read-only, so on Kaggle results
+    must go under `/kaggle/working/` instead -- never under `repo_root()`,
+    which on Kaggle resolves inside the read-only input mount. Locally,
+    `/kaggle/working` does not exist, so this stays `repo_root()/results`
+    exactly as before."""
+
+    kaggle_working = Path("/kaggle/working")
+    if kaggle_working.is_dir():
+        return kaggle_working / "results"
+
+    return repo_root() / "results"
 
 
 def results_dir(outcome: str) -> Path:
-    """results/<outcome>/ -- each outcome experiment reads and writes only
-    its own subdirectory, so visit_experiment.ipynb and
+    """results_root()/<outcome>/ -- each outcome experiment reads and writes
+    only its own subdirectory, so visit_experiment.ipynb and
     conversion_experiment.ipynb can each run in a separate, fresh Kaggle
     session without touching the other's saved output."""
 
-    path = Path(__file__).resolve().parents[1] / "results" / outcome
+    path = results_root() / outcome
     (path / "figures").mkdir(parents=True, exist_ok=True)
     return path
 

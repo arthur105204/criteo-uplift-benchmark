@@ -131,11 +131,14 @@ criteo-uplift-benchmark/
 ## Running
 
 Each notebook's first code cell locates the project root automatically (by
-walking up from the working directory, and checking `/kaggle/input/*/` on
-Kaggle, for a directory containing `src/data.py`) and puts it on `sys.path`
--- no manual path edits, regardless of where the notebook is launched from.
-
-### Local / Jupyter
+walking up from the working directory, and searching recursively under
+`/kaggle/input/` on Kaggle, for a directory containing `src/data.py`) and
+puts it on `sys.path` -- no manual path edits, regardless of where the
+notebook is launched from. The second cell installs `requirements.txt` into
+the running kernel (`pip install -q -r requirements.txt` via the kernel's
+own interpreter), so a fresh kernel with none of this repo's dependencies
+preinstalled -- Kaggle's default image does not ship `econml` -- still runs
+end to end.
 
 Place the dataset at `data/raw/criteo-uplift-v2.1.csv`, then:
 
@@ -147,16 +150,48 @@ jupyter notebook notebooks/report.ipynb
 
 Run the two experiment notebooks first -- each writes only its own
 `results/<outcome>/metrics.csv` and `results/<outcome>/figures/`, which
-`report.ipynb` reads from both. `results/` is local-only (gitignored).
+`report.ipynb` reads from both. `results/` is local-only (gitignored). The
+dataset path itself is resolved with the same priority `src/data.py:
+raw_csv_path()` uses everywhere (see Running on Kaggle below): the
+`CRITEO_CSV_PATH` environment variable, if set, overrides the default
+`data/raw/` location.
 
-### Kaggle
+## Running on Kaggle
 
-Full-population experiments are executed on Kaggle due to computational
-requirements. Attach this repository as a Kaggle dataset (or upload it as a
-notebook's input), attach the CRITEO-UPLIFTv2.1 dataset so it resolves to
-`/kaggle/input/<dataset-name>/data/raw/criteo-uplift-v2.1.csv`, then **Run
-All** -- see the Kaggle execution strategy above for why each notebook
-should be its own session.
+Full-population experiments are executed on Kaggle because Causal Forest
+fitting is computationally intensive (dense one-hot matrix at full CRITEO
+scale, see the memory notes above) -- see the Kaggle execution strategy
+above for why each notebook should also be its own session.
+
+1. **Attach the Criteo dataset** as a Kaggle input (any slug) -- the code
+   searches `/kaggle/input/**/criteo-uplift-v2.1.csv` recursively, so it does
+   not need to sit at a predictable path.
+2. **Attach this repository's code** as a second Kaggle input (or clone it
+   into `/kaggle/working/` at the start of the session) -- also found by
+   recursive search, whether it lands directly under `/kaggle/input/<slug>/`
+   or nested one level deeper as `/kaggle/input/<slug>/<repo-name>/`.
+3. Nothing to install manually -- the notebook's own dependency-install cell
+   checks whether every required package already imports and only runs
+   `pip install -q -r requirements.txt` if one is missing.
+4. **Run All** on one experiment notebook per session.
+
+Concretely, three separate Kaggle sessions (fresh kernel each), in order:
+
+- **Session 1:** `Run All` on `visit_experiment.ipynb` -> `results/visit/`.
+- **Session 2:** `Run All` on `conversion_experiment.ipynb` -> `results/conversion/`.
+- **Session 3:** `Run All` on `report.ipynb` to generate the comparative report -- reads both prior sessions' saved `results/`, trains nothing itself, and has no Kaggle-runtime dependency of its own.
+
+`/kaggle/input/` (where the code and data datasets are attached) is
+read-only, so on Kaggle every result -- `metrics.csv`, `figures/` -- is
+written under `/kaggle/working/results/<outcome>/` instead (`src/data.py:
+results_root()`), never back into the attached code dataset. Each notebook
+prints its detected execution environment, project root, results root, and
+a writability check in its second code cell so a Kaggle log confirms this
+before any training starts. `/kaggle/working/` does not carry over between
+sessions on its own: before running session 3, save session 1 and 2's
+`/kaggle/working/results/` as Kaggle outputs, attach both as inputs to
+session 3, and copy their `visit/` and `conversion/` subfolders into
+session 3's `/kaggle/working/results/` before running `report.ipynb`.
 
 ## Reproducibility
 
